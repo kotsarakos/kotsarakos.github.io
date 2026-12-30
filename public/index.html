@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Virtual Library</title>
 
     <!-- Link to the external CSS file for styling the webpage -->
@@ -21,6 +22,7 @@
         <!-- Main application content -->
         <div class="background">
             <h1>Virtual Library</h1>
+            <p id="demoNotice" class="demo-notice hidden">Demo mode: no server is running, so books are saved in this browser. <button type="button" id="resetDemo">Reset</button></p>
             <div class="container">
                 
                 <!-- Section for adding a book -->
@@ -33,21 +35,13 @@
                             <label for="title">Title:<span class="required" title="Enter the title of the book"> *</span></label>
                             <input type="text" id="title" name="title" required>
                             <label for="genre">Genre:<span class="required" title="Select the genre of the book"> *</span></label>
-                            <select id="genre" name="genre" required>
-                                <option value="Science fiction">Science fiction</option>
-                                <option value="Satire">Satire</option>
-                                <option value="Drama">Drama</option>
-                                <option value="Action and Adventure">Action and Adventure</option>
-                                <option value="Romance">Romance</option>
-                                <option value="Mystery">Mystery</option>
-                                <option value="Horror">Horror</option>
-                            </select>
+                            <select id="genre" name="genre" required></select>
                             <label for="price">Price:<span class="required" title="Enter the correct book price (numbers only)"> *</span></label>
-                            <input type="text" id="price" name="price" required>
+                            <input type="text" id="price" name="price" inputmode="decimal" placeholder="e.g. 12.50" required>
                             <button type="submit">Add Book</button>
                         </form>
                         <!-- Response message container for adding a book -->
-                        <div id="addBookResponse"></div>
+                        <div id="addBookResponse" role="status" aria-live="polite"></div>
                     </div>
                 </section>
 
@@ -56,18 +50,18 @@
                     <h2>Search Book</h2>
                     <div class="input-container">
                         <form id="searchBookForm">
-                            <label for="keyword">Keyword:<span class="required" title="Search for a book by keyword"> *</span></label>
-                            <input type="text" id="keyword" name="keyword" required>
+                            <label for="keyword">Keyword:<span class="required" title="Search by title or author"></span></label>
+                            <input type="search" id="keyword" name="keyword" placeholder="Title or author, empty lists all">
                             <button type="submit">Search</button>
                         </form>
                         <!-- Search results container -->
-                        <div id="searchResults"></div>
+                        <div id="searchResults" aria-live="polite"></div>
                     </div>
                 </section>
 
                 <!-- Slider for switching between sections -->
                 <div class="slider-container">
-                    <input type="range" min="0" max="1" value="0" id="sectionSlider">
+                    <input type="range" min="0" max="1" value="0" id="sectionSlider" aria-label="Switch between Add Book and Search Book">
                 </div>
             </div> <!-- End of .container -->
         </div> <!-- End of .background -->
@@ -79,6 +73,7 @@
     </div>
 
     <!-- External JavaScript file -->
+    <script src="validate.js"></script>
     <script src="script.js"></script>
 </body>
 </html>
