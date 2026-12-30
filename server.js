@@ -1,79 +1,87 @@
-const cors = require('cors');
-const express = require('express');
-const bodyParser = require('body-parser');
-const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
-const app = express();
-const port = 3000;
+const fs = require('fs');
+const express = require('express');
+const Database = require('better-sqlite3');
+const { validateBook } = require('./public/validate');
 
-// Middleware setup
-app.use(cors()); // Enable CORS for all routes
-app.use(express.static('public')); // Serve static files from the 'public' directory
-app.use(bodyParser.json()); // Parse incoming JSON requests
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const catalog = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'catalog.json'), 'utf8'));
 
-// Initialize SQLite database
-const db = new sqlite3.Database('./books.sqlite', (err) => {
-  if (err) {
-    console.error('Could not connect to database', err);
-  } else {
-    console.log('Connected to the SQLite database.');
+// Open the database, create the table and add the sample books the first time.
+function openDatabase(file) {
+  const db = new Database(file);
+  db.exec(`CREATE TABLE IF NOT EXISTS books (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    author TEXT NOT NULL,
+    title TEXT NOT NULL,
+    genre TEXT NOT NULL,
+    price REAL NOT NULL CHECK (price >= 0)
+  )`);
+  try {
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS books_author_title ON books (author COLLATE NOCASE, title COLLATE NOCASE)');
+  } catch (err) {
+    console.warn('Duplicate books already in the database, uniqueness is checked in code only:', err.message);
   }
-});
+  if (db.prepare('SELECT COUNT(*) AS n FROM books').get().n === 0) {
+    const insert = db.prepare('INSERT INTO books (author, title, genre, price) VALUES (@author, @title, @genre, @price)');
+    db.transaction((books) => books.forEach((b) => insert.run(b)))(catalog.books);
+  }
+  return db;
+}
 
-// Create 'books' table if it does not exist
-db.serialize(() => {
-  db.run("CREATE TABLE IF NOT EXISTS books (id INTEGER PRIMARY KEY AUTOINCREMENT, author VARCHAR(25) NOT NULL, title VARCHAR(40) NOT NULL, genre VARCHAR(20) NOT NULL, price REAL NOT NULL)", (err) => {
-    if (err) {
-      console.error('Could not create table', err);
-    } else {
-      console.log('Table created or already exists.');
+// Escape LIKE wildcards so a search for "50%" or "_" is taken literally.
+function likePattern(text) {
+  return `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+function createApp({ dbFile = process.env.DB_FILE || path.join(__dirname, 'books.sqlite'), genres = catalog.genres } = {}) {
+  const db = openDatabase(dbFile);
+  const search = db.prepare("SELECT * FROM books WHERE title LIKE ? ESCAPE '\\' OR author LIKE ? ESCAPE '\\' ORDER BY title COLLATE NOCASE");
+  const findSame = db.prepare('SELECT id FROM books WHERE author = ? COLLATE NOCASE AND title = ? COLLATE NOCASE');
+  const insert = db.prepare('INSERT INTO books (author, title, genre, price) VALUES (@author, @title, @genre, @price)');
+
+  const app = express();
+  app.locals.db = db;
+  app.use(express.json({ limit: '10kb' }));
+  app.use(express.static(PUBLIC_DIR));
+
+  app.get('/api/genres', (req, res) => res.json(genres));
+
+  // Search title and author; an empty query lists every book.
+  app.get('/api/books', (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const pattern = likePattern(q);
+    res.json(search.all(pattern, pattern));
+  });
+
+  app.post('/api/books', (req, res) => {
+    const { book, errors } = validateBook(req.body, genres);
+    if (errors) return res.status(400).json({ error: errors.join(' '), errors });
+    if (findSame.get(book.author, book.title)) return res.status(409).json({ error: 'The book already exists.' });
+    try {
+      const { lastInsertRowid } = insert.run(book);
+      res.status(201).json({ message: 'Book added successfully!', book: { id: Number(lastInsertRowid), ...book } });
+    } catch (err) {
+      if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') return res.status(409).json({ error: 'The book already exists.' });
+      throw err;
     }
   });
-});
 
-// Endpoint to search books by keyword in title
-app.get('/books/:keyword', (req, res) => {
-  const keyword = req.params.keyword;
-  db.all("SELECT * FROM books WHERE title LIKE ?", [`%${keyword}%`], (err, rows) => {
-    if (err) {
-      console.error('Error fetching books', err);
-      res.status(500).json({ error: err.message }); // Send 500 Internal Server Error status code
-      return;
-    }
-    res.json(rows); // Send the fetched books as JSON response
+  app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
+
+  // Malformed JSON and other errors answer with JSON instead of an HTML page.
+  app.use((err, req, res, next) => {
+    const status = err.status || err.statusCode || 500;
+    if (status >= 500) console.error(err);
+    res.status(status).json({ error: status >= 500 ? 'Internal server error.' : err.message });
   });
-});
 
-// Endpoint to add a new book
-app.post('/books', (req, res) => {
-  const { author, title, genre, price } = req.body;
+  return app;
+}
 
-  // Check if a book with the same author and title already exists
-  db.get("SELECT * FROM books WHERE author = ? AND title = ?", [author, title], (err, row) => {
-    if (err) {
-      console.error('Error checking for existing book', err);
-      res.status(500).json({ error: err.message }); // Send 500 Internal Server Error status code
-      return;
-    }
+if (require.main === module) {
+  const port = Number(process.env.PORT) || 3000;
+  createApp().listen(port, () => console.log(`Virtual Library running at http://localhost:${port}`));
+}
 
-    if (row) {
-      res.status(409).json({ message: 'The book already exists.' }); // Send 409 Conflict status code
-      return;
-    }
-
-    // If the book does not exist, insert the new book into the database
-    db.run("INSERT INTO books (author, title, genre, price) VALUES (?, ?, ?, ?)", [author, title, genre, price], function(err) {
-      if (err) {
-        console.error('Error adding book', err);
-        res.status(500).json({ error: err.message }); // Send 500 Internal Server Error status code
-        return;
-      }
-      res.json({ message: 'Book added successfully!', id: this.lastID }); // Send success message with the new book's ID
-    });
-  });
-});
-
-// Start the server
-app.listen(port, () => {
-  console.log(`Server running at http://localhost:${port}`);
-});
+module.exports = { createApp };

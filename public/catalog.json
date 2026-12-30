@@ -1,0 +1,20 @@
+{
+  "genres": [
+    "Science fiction",
+    "Fantasy",
+    "Dystopian",
+    "Satire",
+    "Drama",
+    "Action and Adventure",
+    "Romance",
+    "Mystery",
+    "Horror"
+  ],
+  "books": [
+    { "author": "Antoine de Saint-Exupéry", "title": "The Little Prince", "genre": "Fantasy", "price": 13.9 },
+    { "author": "J. K. Rowling", "title": "Harry Potter", "genre": "Fantasy", "price": 20.5 },
+    { "author": "J. R. R. Tolkien", "title": "The Lord of the Rings", "genre": "Fantasy", "price": 20.5 },
+    { "author": "W. G. Sebald", "title": "The Rings of Saturn", "genre": "Drama", "price": 13.7 },
+    { "author": "George Orwell", "title": "1984", "genre": "Dystopian", "price": 9.99 }
+  ]
+}
